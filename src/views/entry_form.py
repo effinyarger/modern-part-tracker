@@ -85,27 +85,17 @@ def PartDetailsFields(draft: EntryDraft, state, edit, errors: dict):
         )
     )
 
+    customer_number_control = ft.TextField(
+        label="Customer part number",
+        value=draft.customer_part_number,
+        keyboard_type=ft.KeyboardType.NUMBER,
+        error=errors.get("customer_part_number"),
+        on_change=lambda e: edit(customer_part_number=e.control.value),
+    )
+
     if parts:
-        customer_number_parts = [part for part in parts if part.customer_part_number is not None]
         modern_number_parts = [part for part in parts if part.modern_part_number is not None]
-        customer_number_part = selected_key_for("customer_part_number", draft.customer_part_number)
         modern_number_part = selected_key_for("modern_part_number", draft.modern_part_number)
-        customer_number_control = ft.Dropdown(
-            label="Customer part number",
-            value=customer_number_part.name if customer_number_part else None,
-            expand=True,
-            options=[
-                ft.DropdownOption(
-                    key=part.name,
-                    text=f"{part.customer_part_number} · {part.name}",
-                )
-                for part in customer_number_parts
-            ],
-            disabled=not customer_number_parts,
-            helper_text="No customer part numbers in the parts catalog" if not customer_number_parts else None,
-            error_text=errors.get("customer_part_number"),
-            on_select=select_part,
-        )
         modern_number_control = ft.Dropdown(
             label="Modern part number",
             value=modern_number_part.name if modern_number_part else None,
