@@ -14,6 +14,10 @@ PREFIX = "parts_shift_log."
 SCHEMA_VERSION = 6
 
 
+def _optional_text(value) -> str | None:
+    return str(value) if value not in (None, "") else None
+
+
 class Storage:
     def __init__(self):
         self.prefs = ft.SharedPreferences()
@@ -31,17 +35,34 @@ class Storage:
         operations = await self._load_collection("operations")
         work_setups = await self._load_collection("work_setups")
         return {
-            "entries": [PartEntry(**item) for item in await self._load_collection("entries")],
+            "entries": [
+                PartEntry(**(item | {"customer_part_number": _optional_text(item.get("customer_part_number"))}))
+                for item in await self._load_collection("entries")
+            ],
             "machines": [Machine(**item) for item in await self._load_collection("machines")],
             "operators": [Operator(**item) for item in await self._load_collection("operators")],
             "customers": [Customer(name=item["name"], customer_id=item.get("customer_id") or uuid.uuid5(uuid.NAMESPACE_URL, "parts-shift-log/customer/" + item["name"].casefold()).hex) for item in await self._load_collection("customers")],
-            "parts": [Part(**item) for item in await self._load_collection("parts")],
+            "parts": [
+                Part(**(item | {"customer_part_number": _optional_text(item.get("customer_part_number"))}))
+                for item in await self._load_collection("parts")
+            ],
             "jobs": [Job(**item) for item in await self._load_collection("jobs")],
             "operations": [Operation(**(item | {"machine_ids": tuple(item.get("machine_ids", []))})) for item in operations],
-            "work_setups": [WorkSetup(**({key: value for key, value in item.items() if key not in ("shift_date", "operator_id")} | {"shift_key": item.get("shift_key", item.get("shift_date", ""))})) for item in work_setups],
+            "work_setups": [
+                WorkSetup(**({
+                    key: value
+                    for key, value in item.items()
+                    if key not in ("shift_date", "operator_id")
+                } | {
+                    "customer_part_number": _optional_text(item.get("customer_part_number")),
+                    "shift_key": item.get("shift_key", item.get("shift_date", "")),
+                }))
+                for item in work_setups
+            ],
             "active_work_id": await self.prefs.get(PREFIX + "active_work_id") or "",
             "active_operator_id": await self.prefs.get(PREFIX + "active_operator_id"),
             "sheets_token": await self.prefs.get(PREFIX + "sheets_token") or "",
+            "keep_screen_on": bool(await self.prefs.get(PREFIX + "keep_screen_on")),
         }
 
     async def save_active_operator(self, operator_id: int) -> None:
@@ -64,6 +85,9 @@ class Storage:
 
     async def save_sheets_settings(self, token: str) -> None:
         await self.prefs.set(PREFIX + "sheets_token", token)
+
+    async def save_keep_screen_on(self, enabled: bool) -> None:
+        await self.prefs.set(PREFIX + "keep_screen_on", enabled)
 
     async def _migrate(self, from_version: int) -> None:
         # v6 adds a global operator (unselected until explicitly chosen).

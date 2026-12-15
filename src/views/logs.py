@@ -49,17 +49,23 @@ def _entry_card(entry):
     )
 
 
-def _bucket_card(title: str, entries: list):
-    good = sum(x.quantity for x in entries if x.quality == "Good")
-    rejected = sum(x.quantity for x in entries if x.quality != "Good")
-    summary = ft.Row(
-        spacing=theme.Space.M,
-        controls=[
-            ft.Text(f"{_quantity(entries)} parts", theme_style=theme.Text.TITLE),
-            ft.Text(f"{good} good", color=ft.Colors.PRIMARY),
-            ft.Text(f"{rejected} non-good", color=ft.Colors.ON_SURFACE_VARIANT),
-        ],
-    )
+@ft.component
+def BucketCard(title: str, entries: list):
+    expanded, set_expanded = ft.use_state(False)
+
+    def toggle():
+        set_expanded(not expanded)
+
+    details = []
+    if expanded:
+        details = (
+            [
+                ft.Divider(color=ft.Colors.OUTLINE),
+                *[_entry_card(entry) for entry in entries],
+            ]
+            if entries
+            else [ft.Text("No parts logged", color=ft.Colors.ON_SURFACE_VARIANT)]
+        )
     return ft.Container(
         padding=theme.Space.M,
         border=ft.Border.all(1, ft.Colors.OUTLINE),
@@ -67,10 +73,30 @@ def _bucket_card(title: str, entries: list):
         content=ft.Column(
             spacing=theme.Space.S,
             controls=[
-                ft.Text(title, theme_style=theme.Text.TITLE),
-                summary,
-                ft.Divider(color=ft.Colors.OUTLINE),
-                *[_entry_card(x) for x in entries],
+                ft.Container(
+                    on_click=toggle,
+                    content=ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        controls=[
+                            ft.Column(
+                                tight=True,
+                                spacing=theme.Space.XS,
+                                controls=[
+                                    ft.Text(title, theme_style=theme.Text.TITLE),
+                                    ft.Text(
+                                        f"{len(entries)} entries · {_quantity(entries)} parts",
+                                        color=ft.Colors.ON_SURFACE_VARIANT,
+                                    ),
+                                ],
+                            ),
+                            ft.Icon(
+                                ft.Icons.EXPAND_MORE if not expanded else ft.Icons.EXPAND_LESS,
+                                color=ft.Colors.ON_SURFACE_VARIANT,
+                            ),
+                        ],
+                    ),
+                ),
+                *details,
             ],
         ),
     )
@@ -129,16 +155,22 @@ def LogsScreen(mode: str):
                     [x for x in selected if entry_datetime(x).hour == hour],
                     key=lambda x: entry_datetime(x), reverse=True,
                 )
-                groups.append(_bucket_card(f"{hour:02d}:00–{hour:02d}:59", hour_entries))
+                groups.append(BucketCard(f"{hour:02d}:00–{hour:02d}:59", hour_entries, key=hour))
         elif mode == "shift":
             shift_groups = []
             for index, label in enumerate(SHIFT_NAMES):
                 records = entries_for_shift(state.entries, selected_day, index)
-                shift_groups.append(_bucket_card(label, sorted(records, key=lambda x: entry_datetime(x), reverse=True)) if records else _empty_bucket(label))
+                shift_groups.append(
+                    BucketCard(
+                        label,
+                        sorted(records, key=lambda x: entry_datetime(x), reverse=True),
+                        key=index,
+                    )
+                )
             groups = shift_groups
         else:
             selected.sort(key=lambda x: entry_datetime(x), reverse=True)
-            groups = [_bucket_card("Day total", selected)] if selected else []
+            groups = [BucketCard("Day total", selected, key="day")] if selected else []
 
         if groups:
             body = ft.Column(
@@ -172,16 +204,4 @@ def LogsScreen(mode: str):
         body,
         tab=tab,
         primary=PrimaryAction("Add Parts", ft.Icons.ADD, add_entry),
-    )
-
-
-def _empty_bucket(title: str):
-    return ft.Container(
-        padding=theme.Space.M,
-        border=ft.Border.all(1, ft.Colors.OUTLINE),
-        border_radius=theme.Radius.M,
-        content=ft.Row(
-            controls=[ft.Text(title, theme_style=theme.Text.TITLE), ft.Text("No parts logged", color=ft.Colors.ON_SURFACE_VARIANT)],
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-        ),
     )

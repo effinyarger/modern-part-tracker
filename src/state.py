@@ -19,6 +19,7 @@ log = logging.getLogger(f"app.{__name__}")
 class AppState:
     def __init__(self, storage: Storage):
         self._storage = storage
+        self._wakelock = ft.Wakelock()
         self.status = "loading"
         self.entries = []
         self.machines = []
@@ -33,6 +34,8 @@ class AppState:
         self.sheets_url = api.SCRIPT_URL
         self.sheets_token = ""
         self.sync_message = "Sheets sync is not configured"
+        self.keep_screen_on = False
+        self.screen_awake_error = ""
 
     async def load(self) -> None:
         self.status = "loading"
@@ -54,6 +57,13 @@ class AppState:
             self.active_work_id = saved_active_id if any(x.setup_id == saved_active_id for x in shift_setups) else (shift_setups[0].setup_id if shift_setups else "")
             self.sheets_url = api.SCRIPT_URL
             self.sheets_token = saved["sheets_token"]
+            self.keep_screen_on = saved["keep_screen_on"]
+            if self.keep_screen_on:
+                try:
+                    await self._wakelock.enable()
+                except Exception:
+                    log.exception("couldn't keep the screen awake")
+                    self.screen_awake_error = "Couldn't keep the screen awake. Toggle the setting to retry."
             self.sync_message = "Sheets sync ready" if self.sheets_token else "Add the shared token to enable Sheets sync"
             self.status = "ready"
             if self.sheets_token:
@@ -177,7 +187,7 @@ class AppState:
             operation_number=operation_number,
             machine=machine_id,
             part_name=draft.part_name.strip(),
-            customer_part_number=int(draft.customer_part_number) if draft.customer_part_number.strip() else None,
+            customer_part_number=draft.customer_part_number.strip() or None,
             part_revision_number=draft.part_revision_number.strip(),
             modern_part_number=int(draft.modern_part_number) if draft.modern_part_number.strip() else None,
             shift_key=shift_key(datetime.now()),
@@ -221,7 +231,7 @@ class AppState:
             remote_parts = [
                 Part(
                     name=str(x["name"]),
-                    customer_part_number=int(x["customer_part_number"]) if x.get("customer_part_number") not in (None, "") else None,
+                    customer_part_number=str(x["customer_part_number"]) if x.get("customer_part_number") not in (None, "") else None,
                     revision=str(x.get("revision") or ""),
                     modern_part_number=int(x["modern_part_number"]) if x.get("modern_part_number") not in (None, "") else None,
                 )
@@ -254,6 +264,26 @@ class AppState:
         self.sheets_token = token.strip()
         await self._storage.save_sheets_settings(self.sheets_token)
         self.sync_message = "Sheets sync ready" if self.sheets_token else "Add the shared token to enable Sheets sync"
+
+    async def set_keep_screen_on(self, enabled: bool):
+        if enabled:
+            await self._wakelock.enable()
+        else:
+            await self._wakelock.disable()
+        try:
+            await self._storage.save_keep_screen_on(enabled)
+        except Exception:
+            log.exception("couldn't save screen awake setting")
+            try:
+                if enabled:
+                    await self._wakelock.disable()
+                else:
+                    await self._wakelock.enable()
+            except Exception:
+                log.exception("couldn't restore screen awake state")
+            raise
+        self.keep_screen_on = enabled
+        self.screen_awake_error = ""
 
     async def check_sheets(self):
         try:

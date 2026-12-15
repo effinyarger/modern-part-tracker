@@ -13,7 +13,7 @@ class PartEntry:
     quality: str
     quantity: int
     customer_name: str
-    customer_part_number: int | None
+    customer_part_number: str | None
     part_revision_number: str
     part_name: str
     modern_part_number: int | None
@@ -59,7 +59,7 @@ class Customer:
 @dataclass(frozen=True)
 class Part:
     name: str
-    customer_part_number: int | None = None
+    customer_part_number: str | None = None
     revision: str = ""
     modern_part_number: int | None = None
 
@@ -85,7 +85,7 @@ class WorkSetup:
     operation_number: int
     machine: int
     part_name: str
-    customer_part_number: int | None
+    customer_part_number: str | None
     part_revision_number: str
     modern_part_number: int | None
     shift_key: str = ""

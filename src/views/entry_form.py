@@ -113,13 +113,6 @@ def PartDetailsFields(draft: EntryDraft, state, edit, errors: dict):
             on_select=select_part,
         )
     else:
-        customer_number_control = ft.TextField(
-            label="Customer part number",
-            value=draft.customer_part_number,
-            keyboard_type=ft.KeyboardType.NUMBER,
-            error=errors.get("customer_part_number"),
-            on_change=lambda e: edit(customer_part_number=e.control.value),
-        )
         modern_number_control = ft.TextField(
             label="Modern part number",
             value=draft.modern_part_number,
@@ -134,7 +127,12 @@ def PartDetailsFields(draft: EntryDraft, state, edit, errors: dict):
         controls=[
             ft.Text("Part details", theme_style=theme.Text.TITLE),
             part_control,
-            customer_number_control,
+            ft.TextField(
+                label="Customer part number",
+                value=draft.customer_part_number,
+                error_text=errors.get("customer_part_number"),
+                on_change=lambda e: edit(customer_part_number=e.control.value),
+            ),
             ft.TextField(
                 label="Part revision number",
                 value=draft.part_revision_number,

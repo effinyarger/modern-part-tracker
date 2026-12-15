@@ -30,10 +30,7 @@ def validate_draft(draft: EntryDraft) -> dict[str, str]:
         errors["part_name"] = "Choose or enter a part name"
     if draft.quantity.strip().isdigit() and int(draft.quantity) < 1:
         errors["quantity"] = "Quantity must be at least 1"
-    for field, label in (
-        ("customer_part_number", "Customer part number"),
-        ("modern_part_number", "Modern part number"),
-    ):
+    for field, label in (("modern_part_number", "Modern part number"),):
         value = getattr(draft, field).strip()
         if value and not value.isdigit():
             errors[field] = f"{label} must be a whole number"
@@ -59,7 +56,7 @@ def make_entry(draft: EntryDraft) -> PartEntry:
         quality=draft.quality,
         quantity=int(draft.quantity),
         customer_name=draft.customer_name.strip(),
-        customer_part_number=optional_int(draft.customer_part_number),
+        customer_part_number=draft.customer_part_number.strip() or None,
         part_revision_number=draft.part_revision_number.strip(),
         part_name=draft.part_name.strip(),
         modern_part_number=optional_int(draft.modern_part_number),

@@ -45,13 +45,13 @@ def CatalogAdder(kind: str, items: list):
                 if not first.strip():
                     set_message("Enter a part name")
                     return
-                for label, value in (("Customer part number", second), ("Modern part number", fourth)):
+                for label, value in (("Modern part number", fourth),):
                     if value.strip() and not value.strip().isdigit():
                         set_message(f"{label} must be a whole number")
                         return
                 await state.add_part(Part(
                     name=first.strip(),
-                    customer_part_number=int(second) if second.strip() else None,
+                    customer_part_number=second.strip() or None,
                     revision=third.strip(),
                     modern_part_number=int(fourth) if fourth.strip() else None,
                 ))
@@ -76,7 +76,7 @@ def CatalogAdder(kind: str, items: list):
     else:
         fields = [
             ft.TextField(label="Part name", value=first, on_change=lambda e: set_first(e.control.value)),
-            ft.TextField(label="Customer part number (optional)", value=second, keyboard_type=ft.KeyboardType.NUMBER, on_change=lambda e: set_second(e.control.value)),
+            ft.TextField(label="Customer part number (optional)", value=second, on_change=lambda e: set_second(e.control.value)),
             ft.TextField(label="Revision (optional)", value=third, on_change=lambda e: set_third(e.control.value)),
             ft.TextField(label="Modern part number (optional)", value=fourth, keyboard_type=ft.KeyboardType.NUMBER, on_change=lambda e: set_fourth(e.control.value)),
         ]
@@ -211,6 +211,42 @@ def SheetsSettings():
 
 
 @ft.component
+def ScreenAwakeSettings():
+    state = ft.use_context(StateContext)
+    error, set_error = ft.use_state("")
+
+    async def change(e):
+        try:
+            await state.set_keep_screen_on(e.control.value)
+            set_error("")
+        except Exception:
+            log.exception("couldn't change screen awake setting")
+            set_error("Couldn't update this setting. Try again.")
+
+    message = error or state.screen_awake_error
+    return ft.Container(
+        padding=theme.Space.M,
+        border=ft.Border.all(1, ft.Colors.OUTLINE),
+        border_radius=theme.Radius.M,
+        content=ft.Column(
+            spacing=theme.Space.S,
+            controls=[
+                ft.Text("Screen", theme_style=theme.Text.TITLE),
+                ft.Switch(
+                    label="Prevent screen from going to sleep",
+                    value=state.keep_screen_on,
+                    on_change=change,
+                ),
+                ft.Text(
+                    message,
+                    color=ft.Colors.ERROR,
+                ) if message else ft.Container(height=0),
+            ],
+        ),
+    )
+
+
+@ft.component
 def SettingsScreen():
     state = ft.use_context(StateContext)
     body = ft.Column(
@@ -226,6 +262,7 @@ def SettingsScreen():
             CatalogAdder("part", state.parts, key="parts"),
             JobAdder(),
             OperationAdder(),
+            ScreenAwakeSettings(),
             SheetsSettings(),
         ],
     )
