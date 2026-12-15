@@ -1,0 +1,31 @@
+[project]
+name = "parts-shift-log"
+version = "1.0.5"
+requires-python = ">=3.12"
+authors = [
+    { name = "Chris Yarger", email = "effinyarger@gmail.com" }
+]
+dependencies = [
+    "flet",
+    "httpx2"
+]
+description = "Log part production by machine, quality, operator, and job, with hourly, shift, and daily summaries and optional Google Sheets sync."
+
+[dependency-groups]
+dev = [
+    "flet-cli",
+    "flet-desktop",
+    "flet-web"
+]
+
+[tool.flet.metadata]
+title = "Parts Shift Log"
+
+[tool.flet]
+org = "dev.flet"
+company = "Chris Yarger"
+copyright = "Copyright (C) 2026 by Chris Yarger"
+product = "Parts Shift Log"
+
+[tool.flet.app]
+path = "src"
