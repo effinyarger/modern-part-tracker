@@ -127,12 +127,7 @@ def PartDetailsFields(draft: EntryDraft, state, edit, errors: dict):
         controls=[
             ft.Text("Part details", theme_style=theme.Text.TITLE),
             part_control,
-            ft.TextField(
-                label="Customer part number",
-                value=draft.customer_part_number,
-                error_text=errors.get("customer_part_number"),
-                on_change=lambda e: edit(customer_part_number=e.control.value),
-            ),
+            customer_number_control,
             ft.TextField(
                 label="Part revision number",
                 value=draft.part_revision_number,
