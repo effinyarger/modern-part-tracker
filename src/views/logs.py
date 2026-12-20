@@ -1,12 +1,13 @@
-"""Shared hourly, shift, and daily production log screens."""
+"""Shared shift log and shift reports."""
 
 from datetime import date, datetime, timedelta
 
 import theme
 from components.screen import PrimaryAction, Screen
 from components.states import EmptyState, ErrorState, LoadingState
-from entries import entry_datetime, entries_for_shift, shift_start_date
+from entries import QUALITY_OPTIONS, entry_datetime, entries_for_shift, shift_start_date
 from state import StateContext
+from views.performance import PerformanceDashboard
 
 import flet as ft
 
@@ -21,6 +22,31 @@ SHIFT_NAMES = ("Shift 1 · 07:00–15:00", "Shift 2 · 15:00–23:00", "Shift 3 
 
 def _quantity(entries: list) -> int:
     return sum(item.quantity for item in entries)
+
+
+def _quality_counts(entries: list) -> dict[str, int]:
+    return {
+        quality: sum(entry.quantity for entry in entries if entry.quality == quality)
+        for quality in QUALITY_OPTIONS
+    }
+
+
+@ft.component
+def QualityBreakdown(entries: list):
+    counts = _quality_counts(entries)
+    return ft.Row(
+        wrap=True,
+        spacing=theme.Space.S,
+        run_spacing=theme.Space.XS,
+        controls=[
+            ft.Text(
+                f"{quality} {counts[quality]}",
+                color=QUALITY_COLOR.get(quality, ft.Colors.PRIMARY),
+                theme_style=theme.Text.LABEL,
+            )
+            for quality in QUALITY_OPTIONS
+        ],
+    )
 
 
 def _entry_card(entry):
@@ -59,10 +85,7 @@ def BucketCard(title: str, entries: list):
     details = []
     if expanded:
         details = (
-            [
-                ft.Divider(color=ft.Colors.OUTLINE),
-                *[_entry_card(entry) for entry in entries],
-            ]
+            [ft.Divider(color=ft.Colors.OUTLINE), *[_entry_card(entry) for entry in entries]]
             if entries
             else [ft.Text("No parts logged", color=ft.Colors.ON_SURFACE_VARIANT)]
         )
@@ -83,10 +106,8 @@ def BucketCard(title: str, entries: list):
                                 spacing=theme.Space.XS,
                                 controls=[
                                     ft.Text(title, theme_style=theme.Text.TITLE),
-                                    ft.Text(
-                                        f"{len(entries)} entries · {_quantity(entries)} parts",
-                                        color=ft.Colors.ON_SURFACE_VARIANT,
-                                    ),
+                                    ft.Text(f"{len(entries)} entries · {_quantity(entries)} parts", color=ft.Colors.ON_SURFACE_VARIANT),
+                                    QualityBreakdown(entries),
                                 ],
                             ),
                             ft.Icon(
@@ -103,25 +124,45 @@ def BucketCard(title: str, entries: list):
 
 
 @ft.component
-def LogsScreen(mode: str):
-    state = ft.use_context(StateContext)
-    page = ft.context.page
-    selected_day, set_selected_day = ft.use_state(date.today)
-    title, tab = {
-        "hourly": ("Hourly Log", "/hourly"),
-        "shift": ("Shift Log", "/shifts"),
-        "daily": ("Daily Log", "/days"),
-    }[mode]
+def ReportPageSwitch(selected_page: str, on_change):
+    def show_shifts():
+        on_change("shifts")
 
-    def previous_day():
-        set_selected_day(selected_day - timedelta(days=1))
+    def show_performance():
+        on_change("performance")
 
-    def next_day():
-        set_selected_day(selected_day + timedelta(days=1))
+    return ft.Container(
+        padding=theme.Space.XS,
+        bgcolor=ft.Colors.with_opacity(0.06, ft.Colors.PRIMARY),
+        border_radius=theme.Radius.L,
+        content=ft.Row(
+            spacing=theme.Space.S,
+            controls=[
+                ft.FilledButton(
+                    content="Shifts", icon=ft.Icons.VIEW_WEEK, expand=True, on_click=show_shifts,
+                    style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=theme.Space.M, vertical=theme.Space.S)),
+                )
+                if selected_page == "shifts"
+                else ft.OutlinedButton(
+                    content="Shifts", icon=ft.Icons.VIEW_WEEK, expand=True, on_click=show_shifts,
+                    style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=theme.Space.M, vertical=theme.Space.S)),
+                ),
+                ft.FilledButton(
+                    content="Performance", icon=ft.Icons.INSIGHTS, expand=True, on_click=show_performance,
+                    style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=theme.Space.M, vertical=theme.Space.S)),
+                )
+                if selected_page == "performance"
+                else ft.OutlinedButton(
+                    content="Performance", icon=ft.Icons.INSIGHTS, expand=True, on_click=show_performance,
+                    style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=theme.Space.M, vertical=theme.Space.S)),
+                ),
+            ],
+        ),
+    )
 
-    def add_entry():
-        page.navigate("/")
 
+@ft.component
+def LogToolbar(selected_day: date, previous_day, next_day, max_day: date):
     date_bar = ft.Row(
         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -135,73 +176,102 @@ def LogsScreen(mode: str):
                     ft.Text(selected_day.strftime("%b %d, %Y"), color=ft.Colors.ON_SURFACE_VARIANT),
                 ],
             ),
-            ft.IconButton(ft.Icons.CHEVRON_RIGHT, tooltip="Next day", on_click=next_day, disabled=selected_day >= date.today()),
+            ft.IconButton(ft.Icons.CHEVRON_RIGHT, tooltip="Next day", on_click=next_day, disabled=selected_day >= max_day),
+        ],
+    )
+    return ft.Container(
+        padding=theme.Space.XS,
+        bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.PRIMARY),
+        border=ft.Border.all(1, ft.Colors.OUTLINE),
+        border_radius=theme.Radius.M,
+        content=date_bar,
+    )
+
+
+@ft.component
+def LogTotals(entries: list):
+    return ft.Column(
+        spacing=theme.Space.XS,
+        controls=[
+            ft.Row(
+                controls=[
+                    ft.Text(f"{_quantity(entries)} parts logged", theme_style=theme.Text.DISPLAY),
+                    ft.Text(f"{len(entries)} entries", color=ft.Colors.ON_SURFACE_VARIANT),
+                ],
+                vertical_alignment=ft.CrossAxisAlignment.BASELINE,
+                wrap=True,
+                spacing=theme.Space.S,
+            ),
+            QualityBreakdown(entries),
         ],
     )
 
+
+def _shift_groups(entries, selected_day: date):
+    return [
+        BucketCard(
+            label,
+            sorted(entries_for_shift(entries, selected_day, index), key=entry_datetime, reverse=True),
+            key=f"shift-{index}",
+        )
+        for index, label in enumerate(SHIFT_NAMES)
+    ]
+
+
+@ft.component
+def LogsScreen():
+    state = ft.use_context(StateContext)
+    page = ft.context.page
+    selected_day, set_selected_day = ft.use_state(lambda: shift_start_date(datetime.now()))
+    report_page, set_report_page = ft.use_state("shifts")
+
+    def previous_day():
+        set_selected_day(selected_day - timedelta(days=1))
+
+    def next_day():
+        set_selected_day(selected_day + timedelta(days=1))
+
+    def add_entry():
+        page.navigate("/")
+
+    toolbar = LogToolbar(selected_day, previous_day, next_day, shift_start_date(datetime.now()))
     if state.status == "loading":
         body = LoadingState()
     elif state.status == "error":
         body = ErrorState("Saved production data couldn't be loaded.", on_retry=state.load)
+    elif report_page == "performance":
+        body = ft.Column(
+            expand=True,
+            scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            spacing=theme.Space.M,
+            controls=[
+                ReportPageSwitch(report_page, set_report_page),
+                toolbar,
+                PerformanceDashboard(state.entries, selected_day),
+            ],
+        )
     else:
-        if mode == "shift":
-            selected = [entry for entry in state.entries if shift_start_date(entry_datetime(entry)) == selected_day]
-        else:
-            selected = [entry for entry in state.entries if entry_datetime(entry).date() == selected_day]
-        groups = []
-        if mode == "hourly":
-            for hour in sorted({entry_datetime(x).hour for x in selected}, reverse=True):
-                hour_entries = sorted(
-                    [x for x in selected if entry_datetime(x).hour == hour],
-                    key=lambda x: entry_datetime(x), reverse=True,
-                )
-                groups.append(BucketCard(f"{hour:02d}:00–{hour:02d}:59", hour_entries, key=hour))
-        elif mode == "shift":
-            shift_groups = []
-            for index, label in enumerate(SHIFT_NAMES):
-                records = entries_for_shift(state.entries, selected_day, index)
-                shift_groups.append(
-                    BucketCard(
-                        label,
-                        sorted(records, key=lambda x: entry_datetime(x), reverse=True),
-                        key=index,
-                    )
-                )
-            groups = shift_groups
-        else:
-            selected.sort(key=lambda x: entry_datetime(x), reverse=True)
-            groups = [BucketCard("Day total", selected, key="day")] if selected else []
-
-        if groups:
-            body = ft.Column(
-                expand=True,
-                scroll=ft.ScrollMode.AUTO,
-                spacing=theme.Space.M,
-                controls=[
-                    ft.Container(padding=ft.Padding.only(top=theme.Space.S)),
-                    date_bar,
-                    ft.Row(
-                        controls=[
-                            ft.Text(f"{_quantity(selected)} parts logged", theme_style=theme.Text.DISPLAY),
-                            ft.Text(f"{len(selected)} entries", color=ft.Colors.ON_SURFACE_VARIANT),
-                        ],
-                        vertical_alignment=ft.CrossAxisAlignment.BASELINE,
-                    ),
-                    *groups,
-                ],
-            )
-        else:
-            body = ft.Column(
-                expand=True,
-                scroll=ft.ScrollMode.AUTO,
-                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                spacing=theme.Space.M,
-                controls=[date_bar, EmptyState(ft.Icons.INBOX, "No parts logged", "Add the first production entry for this date.")],
-            )
-
+        selected = [
+            entry
+            for entry in state.entries
+            if shift_start_date(entry_datetime(entry)) == selected_day
+        ]
+        body = ft.Column(
+            expand=True,
+            scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            spacing=theme.Space.M,
+            controls=[
+                ReportPageSwitch(report_page, set_report_page),
+                toolbar,
+                LogTotals(selected),
+                *_shift_groups(state.entries, selected_day),
+            ],
+        )
     return Screen(
-        title,
+        "Reports",
         body,
-        tab=tab,
+        tab="/reports",
         primary=PrimaryAction("Add Parts", ft.Icons.ADD, add_entry),
     )

@@ -1,47 +1,23 @@
-"""One persistent operator identity shared by every screen."""
-
-import logging
+"""Show the single employee profile used by new entries throughout the app."""
 
 import flet as ft
 
 import theme
 from state import StateContext
 
-log = logging.getLogger(f"app.{__name__}")
-
 
 @ft.component
 def CurrentOperator():
     state = ft.use_context(StateContext)
-    message, set_message = ft.use_state("")
-
-    async def select(e):
-        try:
-            await state.select_operator(int(e.control.value))
-            set_message("")
-        except Exception:
-            log.exception("couldn't save current operator")
-            set_message("Couldn't save your operator selection. Try again.")
-
     if state.status != "ready":
         return ft.Container(height=0)
+    profile = state.operators[0] if state.operators else None
+    label = (
+        f"Employee · {profile.operator_id} · {profile.name}"
+        if profile
+        else "Employee profile not set · Configure it in Settings"
+    )
     return ft.Container(
         padding=ft.Padding.symmetric(vertical=theme.Space.S),
-        content=ft.Column(
-            tight=True,
-            spacing=theme.Space.XS,
-            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            controls=[
-                ft.Dropdown(
-                    label="Current operator · you",
-                    value=str(state.active_operator_id) if state.active_operator_id is not None else None,
-                    expand=True,
-                    options=[ft.DropdownOption(key=str(x.operator_id), text=f"{x.operator_id}" + (f" · {x.name}" if x.name else "")) for x in state.operators],
-                    disabled=not state.operators,
-                    helper_text="Applies to all new part entries" if state.operators else "Add yourself under Operators in Lists & sync",
-                    error_text=message or None,
-                    on_select=select,
-                ),
-            ],
-        ),
+        content=ft.Text(label, color=ft.Colors.ON_SURFACE_VARIANT),
     )

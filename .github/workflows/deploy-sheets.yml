@@ -1,0 +1,68 @@
+name: Deploy Google Sheets backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "google_sheets_backend/**"
+      - ".github/workflows/deploy-sheets.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-sheets-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Push and update Apps Script deployment
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install clasp
+        run: npm install --global @google/clasp
+
+      - name: Configure clasp credentials and project
+        working-directory: google_sheets_backend
+        env:
+          APPS_SCRIPT_ID: ${{ secrets.APPS_SCRIPT_ID }}
+          CLASP_CREDENTIALS: ${{ secrets.CLASP_CREDENTIALS }}
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const os = require("node:os");
+          const path = require("node:path");
+          if (!process.env.APPS_SCRIPT_ID) throw new Error("Missing APPS_SCRIPT_ID secret");
+          if (!process.env.CLASP_CREDENTIALS) throw new Error("Missing CLASP_CREDENTIALS secret");
+          fs.writeFileSync(path.join(os.homedir(), ".clasprc.json"), process.env.CLASP_CREDENTIALS, { mode: 0o600 });
+          fs.writeFileSync(".clasp.json", JSON.stringify({ scriptId: process.env.APPS_SCRIPT_ID, rootDir: "." }, null, 2));
+          NODE
+
+      - name: Push source and update the existing web-app deployment
+        working-directory: google_sheets_backend
+        env:
+          APPS_SCRIPT_DEPLOYMENT_ID: ${{ secrets.APPS_SCRIPT_DEPLOYMENT_ID }}
+        run: |
+          if [ -z "$APPS_SCRIPT_DEPLOYMENT_ID" ]; then
+            echo "Missing APPS_SCRIPT_DEPLOYMENT_ID secret" >&2
+            exit 1
+          fi
+          clasp push --force
+          VERSION_OUTPUT=$(clasp version "GitHub ${GITHUB_SHA}")
+          printf '%s\n' "$VERSION_OUTPUT"
+          VERSION=$(printf '%s\n' "$VERSION_OUTPUT" | sed -nE 's/.*[Vv]ersion ([0-9]+).*/\1/p' | tail -n 1)
+          if [ -z "$VERSION" ]; then
+            echo "Could not read the Apps Script version created by clasp" >&2
+            exit 1
+          fi
+          clasp deploy -i "$APPS_SCRIPT_DEPLOYMENT_ID" -V "$VERSION" -d "GitHub ${GITHUB_SHA:0:7}"

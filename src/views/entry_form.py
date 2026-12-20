@@ -1,37 +1,68 @@
-"""Fields and setup form for reusable shift work configurations."""
+"""Reusable fields for work setups and production entry forms."""
 
-from dataclasses import replace
-import logging
-
-import theme
-from components.screen import Screen
-from entries import validate_draft
 from models import EntryDraft
-from state import StateContext
 
 import flet as ft
+import theme
 
-log = logging.getLogger(f"app.{__name__}")
+
+def _catalog_input(label, value, suggestions, on_change, on_select, error=None):
+    controls = [
+        ft.Text(label, theme_style=theme.Text.LABEL),
+        ft.AutoComplete(
+            value=value,
+            suggestions=suggestions,
+            on_change=on_change,
+            on_select=on_select,
+        ),
+    ]
+    if error:
+        controls.append(ft.Text(error, color=ft.Colors.ERROR))
+    return ft.Column(
+        spacing=theme.Space.XS,
+        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        controls=controls,
+    )
 
 
 @ft.component
 def JobOperationFields(draft: EntryDraft, state, edit, errors: dict):
-    jobs = [job for job in state.jobs if job.customer_name == draft.customer_name]
+    jobs = [
+        job for job in state.jobs
+        if job.customer_name.casefold() == draft.customer_name.strip().casefold()
+    ]
+    operations = [
+        item for item in state.operations if str(item.job_number) == draft.job_number
+    ]
     selected_operation = next(
-        (op for op in state.operations if str(op.job_number) == draft.job_number and str(op.operation_number) == draft.operation_number),
+        (item for item in operations if str(item.operation_number) == draft.operation_number),
         None,
     )
-    allowed_machines = [m for m in state.machines if selected_operation and m.machine_id in selected_operation.machine_ids]
+    machines = [
+        item for item in state.machines
+        if selected_operation is None or item.machine_id in selected_operation.machine_ids
+    ]
 
     def select_customer(e):
-        edit(customer_name=e.control.value or "", job_number="", operation_number="", machine="")
+        value = e.selection.key
+        edit(customer_name=value, job_number="", operation_number="", machine="")
 
     def select_job(e):
-        edit(job_number=e.control.value or "", operation_number="", machine="")
+        value = e.selection.key
+        job = next((item for item in state.jobs if str(item.job_number) == value), None)
+        edit(
+            customer_name=job.customer_name if job else draft.customer_name,
+            job_number=value,
+            operation_number="",
+            machine="",
+        )
 
     def select_operation(e):
-        value = e.control.value or ""
-        operation = next((x for x in state.operations if x.job_number == int(draft.job_number or 0) and str(x.operation_number) == value), None)
+        value = e.selection.key
+        operation = next(
+            (item for item in operations if str(item.operation_number) == value),
+            None,
+        )
         machine_id = str(operation.machine_ids[0]) if operation and len(operation.machine_ids) == 1 else ""
         edit(operation_number=value, machine=machine_id)
 
@@ -40,10 +71,34 @@ def JobOperationFields(draft: EntryDraft, state, edit, errors: dict):
         horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         controls=[
             ft.Text("Customer · job · operation", theme_style=theme.Text.TITLE),
-            ft.Dropdown(label="Customer", value=draft.customer_name or None, expand=True, options=[ft.DropdownOption(key=x.name, text=x.name) for x in state.customers], disabled=not state.customers, helper_text="Add a customer in Lists & sync" if not state.customers else None, error_text=errors.get("customer_name"), on_select=select_customer),
-            ft.Dropdown(label="Job number", value=draft.job_number or None, expand=True, options=[ft.DropdownOption(key=str(x.job_number), text=str(x.job_number)) for x in jobs], disabled=not jobs, helper_text="Choose a customer, then add a job in Lists & sync" if not jobs else None, error_text=errors.get("job_number"), on_select=select_job),
-            ft.Dropdown(label="Operation number", value=draft.operation_number or None, expand=True, options=[ft.DropdownOption(key=str(x.operation_number), text=str(x.operation_number)) for x in state.operations if str(x.job_number) == draft.job_number], disabled=not draft.job_number or not any(str(x.job_number) == draft.job_number for x in state.operations), helper_text="Add an operation for this job in Lists & sync" if not any(str(x.job_number) == draft.job_number for x in state.operations) else None, error_text=errors.get("operation_number"), on_select=select_operation),
-            ft.Dropdown(label="Machine", value=draft.machine or None, expand=True, options=[ft.DropdownOption(key=str(x.machine_id), text=f"{x.machine_id}" + (f" · {x.name}" if x.name else "")) for x in allowed_machines], disabled=not allowed_machines, helper_text="Choose an operation to see its assigned machines" if not allowed_machines else None, error_text=errors.get("machine"), on_select=lambda e: edit(machine=e.control.value or "")),
+            _catalog_input(
+                "Customer", draft.customer_name,
+                [ft.AutoCompleteSuggestion(key=item.name, value=item.name) for item in state.customers],
+                lambda e: edit(customer_name=e.control.value), select_customer,
+                errors.get("customer_name"),
+            ),
+            _catalog_input(
+                "Job number", draft.job_number,
+                [ft.AutoCompleteSuggestion(key=str(item.job_number), value=str(item.job_number)) for item in jobs],
+                lambda e: edit(job_number=e.control.value), select_job,
+                errors.get("job_number"),
+            ),
+            _catalog_input(
+                "Operation number", draft.operation_number,
+                [ft.AutoCompleteSuggestion(key=str(item.operation_number), value=str(item.operation_number)) for item in operations],
+                lambda e: edit(operation_number=e.control.value), select_operation,
+                errors.get("operation_number"),
+            ),
+            _catalog_input(
+                "Machine", draft.machine,
+                [ft.AutoCompleteSuggestion(key=str(item.machine_id), value=str(item.machine_id)) for item in machines],
+                lambda e: edit(machine=e.control.value),
+                lambda e: edit(machine=e.selection.key), errors.get("machine"),
+            ),
+            ft.Text(
+                "Type a new value or choose a saved suggestion. New values are added when this work is saved.",
+                color=ft.Colors.ON_SURFACE_VARIANT,
+            ),
         ],
     )
 
@@ -53,132 +108,62 @@ def PartDetailsFields(draft: EntryDraft, state, edit, errors: dict):
     parts = list(state.parts)
 
     def select_part(e):
-        part = next((x for x in parts if x.name == e.control.value), None)
+        part = next((item for item in parts if item.name == e.selection.key), None)
         if part:
             edit(
                 part_name=part.name,
                 customer_part_number=str(part.customer_part_number or ""),
                 part_revision_number=part.revision,
                 modern_part_number=str(part.modern_part_number or ""),
+                quantity=str(part.default_quantity),
             )
-
-    def selected_key_for(field: str, draft_value: str):
-        matches = [part for part in parts if str(getattr(part, field) or "") == draft_value and draft_value]
-        preferred = next((part for part in matches if part.name == draft.part_name), None)
-        return (preferred or (matches[0] if matches else None))
-
-    part_control = (
-        ft.Dropdown(
-            label="Part name",
-            value=draft.part_name or None,
-            expand=True,
-            options=[ft.DropdownOption(key=x.name, text=x.name) for x in parts],
-            error_text=errors.get("part_name"),
-            on_select=select_part,
-        )
-        if parts
-        else ft.TextField(
-            label="Part name",
-            value=draft.part_name,
-            error=errors.get("part_name"),
-            on_change=lambda e: edit(part_name=e.control.value),
-        )
-    )
-
-    customer_number_control = ft.TextField(
-        label="Customer part number",
-        value=draft.customer_part_number,
-        keyboard_type=ft.KeyboardType.NUMBER,
-        error=errors.get("customer_part_number"),
-        on_change=lambda e: edit(customer_part_number=e.control.value),
-    )
-
-    if parts:
-        modern_number_parts = [part for part in parts if part.modern_part_number is not None]
-        modern_number_part = selected_key_for("modern_part_number", draft.modern_part_number)
-        modern_number_control = ft.Dropdown(
-            label="Modern part number",
-            value=modern_number_part.name if modern_number_part else None,
-            expand=True,
-            options=[
-                ft.DropdownOption(
-                    key=part.name,
-                    text=f"{part.modern_part_number} · {part.name}",
-                )
-                for part in modern_number_parts
-            ],
-            disabled=not modern_number_parts,
-            helper_text="No modern part numbers in the parts catalog" if not modern_number_parts else None,
-            error_text=errors.get("modern_part_number"),
-            on_select=select_part,
-        )
-    else:
-        modern_number_control = ft.TextField(
-            label="Modern part number",
-            value=draft.modern_part_number,
-            keyboard_type=ft.KeyboardType.NUMBER,
-            error=errors.get("modern_part_number"),
-            on_change=lambda e: edit(modern_part_number=e.control.value),
-        )
 
     return ft.Column(
         spacing=theme.Space.M,
         horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         controls=[
             ft.Text("Part details", theme_style=theme.Text.TITLE),
-            part_control,
-            customer_number_control,
+            _catalog_input(
+                "Part name", draft.part_name,
+                [ft.AutoCompleteSuggestion(key=item.name, value=item.name) for item in parts],
+                lambda e: edit(part_name=e.control.value), select_part,
+                errors.get("part_name"),
+            ),
+            ft.TextField(
+                label="Customer part number",
+                value=draft.customer_part_number,
+                on_change=lambda e: edit(customer_part_number=e.control.value),
+            ),
             ft.TextField(
                 label="Part revision number",
                 value=draft.part_revision_number,
                 on_change=lambda e: edit(part_revision_number=e.control.value),
             ),
-            modern_number_control,
+            ft.TextField(
+                label="Modern part number",
+                value=draft.modern_part_number,
+                keyboard_type=ft.KeyboardType.NUMBER,
+                error=errors.get("modern_part_number"),
+                on_change=lambda e: edit(modern_part_number=e.control.value),
+            ),
         ],
     )
 
 
-@ft.component
-def WorkSetupFormScreen():
-    state = ft.use_context(StateContext)
-    page = ft.context.page
-    draft, set_draft = ft.use_state(EntryDraft)
-    submitted, set_submitted = ft.use_state(False)
-    saving, set_saving = ft.use_state(False)
-    message, set_message = ft.use_state("")
-    active_draft = replace(draft, operator_id=str(state.active_operator_id) if state.active_operator_id is not None else "")
-    errors = validate_draft(active_draft) if submitted else {}
-
-    def edit(**changes):
-        set_draft(lambda current: replace(current, **changes))
-
-    async def save_setup():
-        set_submitted(True)
-        if state.active_operator_id is None:
-            set_message("Choose your current operator above")
-            return
-        if validate_draft(active_draft):
-            return
-        set_saving(True)
-        set_message("")
-        try:
-            await state.add_work_setup(draft)
-            page.navigate("/")
-        except Exception as exc:
-            log.exception("couldn't save shift work setup")
-            set_message(str(exc) or "Couldn't save this work setup")
-        finally:
-            set_saving(False)
-
-    body = ft.Column(
-        expand=True, scroll=ft.ScrollMode.AUTO, spacing=theme.Space.M,
-        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-        controls=[
-            ft.Text("Save a work setup to switch between operations or jobs without re-entering details.", color=ft.Colors.ON_SURFACE_VARIANT),
-            JobOperationFields(draft, state, edit, errors),
-            PartDetailsFields(draft, state, edit, errors),
-            ft.Text(message, color=ft.Colors.ERROR) if message else ft.Container(height=0),
-            ft.FilledButton("Save work setup", icon=ft.Icons.SAVE, on_click=save_setup, disabled=saving),
-        ],
+def _draft_from_setup(setup, state):
+    if setup is None:
+        return EntryDraft(operator_id=str(state.active_operator_id or ""))
+    part = next((item for item in state.parts if item.name.casefold() == setup.part_name.casefold()), None)
+    return EntryDraft(
+        operator_id=str(state.active_operator_id or ""),
+        machine=str(setup.machine),
+        operation_number=str(setup.operation_number),
+        quality="Good",
+        quantity=str(part.default_quantity if part else 1),
+        customer_name=setup.customer_name,
+        customer_part_number=str(setup.customer_part_number or ""),
+        part_revision_number=setup.part_revision_number,
+        part_name=setup.part_name,
+        modern_part_number=str(setup.modern_part_number or ""),
+        job_number=str(setup.job_number),
     )
-    return Screen("New work setup", body, modal=True, actions=[ft.TextButton("Save", on_click=save_setup, disabled=saving)])

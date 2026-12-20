@@ -1,8 +1,11 @@
-name: Build Flet app
+name: Build and deploy Parts Shift Log
 
 on:
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -13,15 +16,92 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  build-web:
+    name: Build web app for GitHub Pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.9"
+          cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --group dev --no-install-project
+
+      - name: Build web app
+        run: uv run flet build web --yes
+
+      - name: Configure GitHub Pages base path
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+          base_path = "/" if repository.lower() == f"{owner.lower()}.github.io" else f"/{repository}/"
+          index = Path("build/web/index.html")
+          html = index.read_text(encoding="utf-8")
+          base_tag = re.compile(r"<base\s+href=[\"'][^\"']*[\"']\s*/?>", re.IGNORECASE)
+          updated, count = base_tag.subn(f'<base href="{base_path}">', html, count=1)
+          if count != 1:
+              raise RuntimeError("Could not find the web build's <base href> tag")
+          index.write_text(updated, encoding="utf-8")
+          (index.parent / ".nojekyll").touch()
+          PY
+
+      - name: Upload Pages artifact
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  publish-pages:
+    name: Deploy web app to GitHub Pages
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    needs: build-web
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-native:
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: web
-            os: ubuntu-latest
           - target: apk
             os: ubuntu-latest
           - target: linux
@@ -30,7 +110,6 @@ jobs:
             os: windows-latest
           - target: macos
             os: macos-latest
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -65,8 +144,43 @@ jobs:
       - name: Install Python dependencies
         run: uv sync --group dev --no-install-project
 
-      - name: Build app
-        run: uv run flet build ${{ matrix.target }}
+      - name: Prepare Android signing key
+        if: matrix.target == 'apk' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "Missing required GitHub Actions secret: ${name}"
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/parts-shift-log-signing.jks"
+          test -s "$RUNNER_TEMP/parts-shift-log-signing.jks"
+
+      - name: Build unsigned APK for pull requests
+        if: matrix.target == 'apk' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'))
+        run: uv run flet build apk --yes
+
+      - name: Build signed APK
+        if: matrix.target == 'apk' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: >-
+          uv run flet build apk --yes
+          --android-signing-key-store "$RUNNER_TEMP/parts-shift-log-signing.jks"
+          --android-signing-key-store-password "$ANDROID_KEYSTORE_PASSWORD"
+          --android-signing-key-alias "$ANDROID_KEY_ALIAS"
+          --android-signing-key-password "$ANDROID_KEY_PASSWORD"
+
+      - name: Build ${{ matrix.target }}
+        if: matrix.target != 'apk'
+        run: uv run flet build ${{ matrix.target }} --yes
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -76,63 +190,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish-pages:
-    name: Publish web app to GitHub Pages
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
-
-      - name: Download web build
-        uses: actions/download-artifact@v4
-        with:
-          name: parts-shift-log-web
-          path: web-dist
-
-      - name: Set GitHub Pages base path
-        env:
-          REPOSITORY_NAME: ${{ github.event.repository.name }}
-        run: |
-          python - <<'PY'
-          import os
-          from pathlib import Path
-
-          index = Path("web-dist/index.html")
-          html = index.read_text()
-          updated = html.replace(
-              '<base href="/">',
-              f'<base href="/{os.environ["REPOSITORY_NAME"]}/">',
-              1,
-          )
-          if updated == html:
-              raise RuntimeError("Could not find the expected base href in the web build")
-          index.write_text(updated)
-          PY
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: web-dist
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-
   publish-release:
     name: Publish release packages
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: build-native
     runs-on: ubuntu-latest
     permissions:
       contents: write

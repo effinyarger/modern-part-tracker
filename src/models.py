@@ -62,6 +62,7 @@ class Part:
     customer_part_number: str | None = None
     revision: str = ""
     modern_part_number: int | None = None
+    default_quantity: int = 1
 
 
 @dataclass(frozen=True)

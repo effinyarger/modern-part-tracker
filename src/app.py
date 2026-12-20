@@ -7,19 +7,17 @@ from components.screen import CompactContext
 from state import AppState, StateContext
 from storage import Storage
 from views.add_parts import AddPartsScreen
-from views.daily_log import DailyLogScreen
-from views.entry_form import WorkSetupFormScreen
-from views.home import HomeScreen
 from views.settings import SettingsScreen
-from views.shift_log import ShiftLogScreen
+from views.reports import ReportsScreen
+from views.data import DataScreen
+from views.data_entry_editor import DataEntryEditor
 
 ROUTES = [
-    ft.Route(component=AddPartsScreen, children=[
-        ft.Route(path="work/new", component=WorkSetupFormScreen, modal=True),
+    ft.Route(component=AddPartsScreen),
+    ft.Route(path="reports", component=ReportsScreen),
+    ft.Route(path="data", component=DataScreen, children=[
+        ft.Route(path="entries/:entry_id", component=DataEntryEditor, modal=True),
     ]),
-    ft.Route(path="hourly", component=HomeScreen),
-    ft.Route(path="shifts", component=ShiftLogScreen),
-    ft.Route(path="days", component=DailyLogScreen),
     ft.Route(path="settings", component=SettingsScreen),
 ]
 

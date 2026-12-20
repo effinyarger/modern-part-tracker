@@ -1,114 +1,239 @@
-"""Fast part logging from persistent, switchable shift work setups."""
+"""Fast part logging from reusable work setups."""
 
+import asyncio
 from datetime import datetime
 import logging
 
-import theme
-from components.screen import Screen
-from components.states import ErrorState, LoadingState
-from entries import QUALITY_OPTIONS, shift_key, validate_draft
-from models import EntryDraft, WorkSetup
-from state import StateContext
-
 import flet as ft
+import theme
+from components.screen import CompactContext, Screen
+from components.states import ErrorState, LoadingState
+from entries import shift_key
+from state import StateContext
+from views.add_parts_count import AddPartFeedback
+from views.add_parts_form import AddPartEntryForm
+from views.work_setup_grid import shift_work_grid
 
 log = logging.getLogger(f"app.{__name__}")
 
 
+def work_setup_dialog(confirm_remove, load_open, saved_work_options, on_remove, on_close_remove, on_close_load):
+    if confirm_remove:
+        return ft.AlertDialog(
+            title=ft.Text("Remove work from this shift?"),
+            content=ft.Text(
+                "This setup will remain in Saved work and can be loaded again later. Production entries already logged will remain."
+            ),
+            actions=[
+                ft.TextButton("Cancel", on_click=on_close_remove),
+                ft.FilledButton(
+                    "Remove from shift",
+                    icon=ft.Icons.DELETE_OUTLINE,
+                    on_click=on_remove,
+                ),
+            ],
+            on_dismiss=on_close_remove,
+        )
+    if load_open:
+        return ft.AlertDialog(
+            title=ft.Text("Load saved work"),
+            content=ft.Column(
+                tight=True,
+                controls=saved_work_options or [ft.Text("No saved work yet. Add a setup from here.")],
+            ),
+            scrollable=True,
+            on_dismiss=on_close_load,
+        )
+    return None
+
+
 @ft.component
-def WorkSetupCard(setup: WorkSetup, selected: bool):
+def WorkSetupActions():
     state = ft.use_context(StateContext)
+    page = ft.context.page
+    compact = ft.use_context(CompactContext)
+    load_open, set_load_open = ft.use_state(False)
+    confirm_remove, set_confirm_remove = ft.use_state(False)
+    remove_message, set_remove_message = ft.use_state("")
+    remove_message_error, set_remove_message_error = ft.use_state(False)
 
-    async def select():
-        await state.select_work_setup(setup.setup_id)
+    def add_new_work():
+        state.return_to_add_parts_after_work = True
+        state.data_tab_index = 0
+        page.navigate("/data")
 
-    async def remove():
-        await state.remove_work_setup(setup.setup_id)
+    def load_handler(setup_id: str):
+        async def load():
+            await state.select_work_setup(setup_id)
+            set_load_open(False)
+            set_remove_message("")
+        return load
 
-    part_label = setup.part_name or "Part not specified"
-    return ft.ListTile(
-        selected=selected,
-        selected_color=ft.Colors.PRIMARY,
-        selected_tile_color=ft.Colors.with_opacity(0.12, ft.Colors.PRIMARY),
-        title=ft.Text(f"{setup.customer_name} · Job {setup.job_number} · {part_label}"),
-        subtitle=ft.Text(f"Op {setup.operation_number} · Machine {setup.machine}"),
-        trailing=ft.IconButton(ft.Icons.CLOSE, tooltip="Remove setup", on_click=remove),
-        on_click=select,
+    async def remove_selected_work():
+        setup_id = state.active_work_id
+        setup_to_remove = next((item for item in state.work_setups if item.setup_id == setup_id), None)
+        set_confirm_remove(False)
+        if setup_to_remove is None:
+            return
+        try:
+            await state.remove_work_from_shift(setup_id)
+            set_remove_message(f"Removed {setup_to_remove.part_name or 'work setup'} from this shift")
+            set_remove_message_error(False)
+        except Exception:
+            log.exception("couldn't remove work setup")
+            set_remove_message("Couldn't remove this work setup")
+            set_remove_message_error(True)
+
+    saved_work_options = [
+        ft.ListTile(
+            title=ft.Text(
+                f"{item.customer_name} · Job {item.job_number} · {item.part_name or 'Part not specified'}"
+            ),
+            subtitle=ft.Text(f"Op {item.operation_number} · Machine {item.machine}"),
+            on_click=load_handler(item.setup_id),
+        )
+        for item in state.work_setups
+    ]
+    current_shift = shift_key(datetime.now())
+    shift_work = [item for item in state.work_setups if item.shift_key == current_shift]
+    window_width = float(page.width or 400) - (0 if compact else 80)
+    grid = shift_work_grid(shift_work, state.active_work_id, load_handler, window_width)
+    selected_setup = next(
+        (item for item in state.work_setups if item.setup_id == state.active_work_id), None
+    )
+    ft.use_dialog(
+        work_setup_dialog(
+            confirm_remove,
+            load_open,
+            saved_work_options,
+            remove_selected_work,
+            lambda: set_confirm_remove(False),
+            lambda: set_load_open(False),
+        )
+    )
+    return ft.Container(
+        padding=theme.Space.M,
+        bgcolor=theme.Surface.CARD,
+        border=ft.Border.all(1, ft.Colors.OUTLINE),
+        border_radius=theme.Radius.L,
+        content=ft.Column(
+            spacing=theme.Space.S,
+            controls=[
+            ft.Row(
+                spacing=theme.Space.XS,
+                controls=[
+                    ft.FilledButton(
+                        "Add", icon=ft.Icons.ADD, tooltip="Add new work", expand=True,
+                        style=ft.ButtonStyle(
+                            padding=ft.Padding.symmetric(horizontal=theme.Space.XS, vertical=theme.Space.S),
+                            icon_size=16,
+                            text_style=ft.TextStyle(size=12),
+                        ),
+                        on_click=add_new_work,
+                    ),
+                    ft.OutlinedButton(
+                        "Load", icon=ft.Icons.FOLDER_OPEN, tooltip="Load saved work", expand=True,
+                        style=ft.ButtonStyle(
+                            padding=ft.Padding.symmetric(horizontal=theme.Space.XS, vertical=theme.Space.S),
+                            icon_size=16,
+                            text_style=ft.TextStyle(size=12),
+                        ),
+                        on_click=lambda: set_load_open(True), disabled=not state.work_setups,
+                    ),
+                    ft.OutlinedButton(
+                        "Remove", icon=ft.Icons.DELETE_OUTLINE,
+                        tooltip="Remove work from this shift", expand=True,
+                        style=ft.ButtonStyle(
+                            padding=ft.Padding.symmetric(horizontal=theme.Space.XS, vertical=theme.Space.S),
+                            icon_size=16,
+                            text_style=ft.TextStyle(size=12),
+                        ),
+                        on_click=lambda: set_confirm_remove(True), disabled=selected_setup is None,
+                    ),
+                ],
+            ),
+            ft.Text("This shift's work · tap to switch", theme_style=theme.Text.TITLE),
+            grid
+            if shift_work
+            else ft.Text("No work setups for this shift yet.", color=ft.Colors.ON_SURFACE_VARIANT),
+            ft.Text(
+                remove_message,
+                color=ft.Colors.ERROR if remove_message_error else ft.Colors.PRIMARY,
+            )
+            if remove_message
+            else ft.Container(height=0),
+            ],
+        ),
     )
 
 
 @ft.component
 def AddPartsScreen():
     state = ft.use_context(StateContext)
-    page = ft.context.page
-    quantity, set_quantity = ft.use_state("1")
-    quality, set_quality = ft.use_state("Good")
-    extra_info, set_extra_info = ft.use_state("")
     message, set_message = ft.use_state("")
-    current_shift = shift_key(datetime.now())
-    shift_setups = [item for item in state.work_setups if item.shift_key == current_shift]
-    selected = next((item for item in shift_setups if item.setup_id == state.active_work_id), None)
+    feedback_status, set_feedback_status = ft.use_state("error")
+    feedback_opacity, set_feedback_opacity = ft.use_state(1.0)
+    feedback_generation = ft.use_ref(0)
 
-    def add_setup():
-        page.navigate("/work/new")
+    async def fade_feedback(generation: int):
+        await asyncio.sleep(2.5)
+        if feedback_generation.current == generation:
+            set_feedback_opacity(0.0)
+            await asyncio.sleep(0.4)
+            if feedback_generation.current == generation:
+                set_message("")
 
-    async def add_part():
-        if not selected:
-            set_message("Add a work setup before logging parts")
-            return
-        draft = EntryDraft(
-            machine=str(selected.machine),
-            operator_id=str(state.active_operator_id) if state.active_operator_id is not None else "",
-            operation_number=str(selected.operation_number),
-            quality=quality,
-            quantity=quantity,
-            customer_name=selected.customer_name,
-            customer_part_number=str(selected.customer_part_number or ""),
-            part_revision_number=selected.part_revision_number,
-            part_name=selected.part_name,
-            modern_part_number=str(selected.modern_part_number or ""),
-            job_number=str(selected.job_number),
-            extra_info=extra_info,
-        )
-        errors = validate_draft(draft)
-        if errors:
-            set_message(next(iter(errors.values())))
-            return
-        try:
-            await state.add_entry(draft)
-            set_message(f"Added {quantity} · {quality} · Job {selected.job_number}, Op {selected.operation_number}")
-            set_quantity("1")
-            set_extra_info("")
-        except Exception as exc:
-            log.exception("couldn't add parts from active work setup")
-            set_message(str(exc) or "Couldn't save this part entry")
+    def show_feedback(text: str, status: str = "error"):
+        feedback_generation.current += 1
+        generation = feedback_generation.current
+        set_message(text)
+        set_feedback_status(status)
+        set_feedback_opacity(1.0)
+        asyncio.create_task(fade_feedback(generation))
 
     if state.status == "loading":
         body = LoadingState()
     elif state.status == "error":
         body = ErrorState("Saved production data couldn't be loaded.", on_retry=state.load)
     else:
-        work_list = [
-            WorkSetupCard(item, item.setup_id == state.active_work_id, key=item.setup_id)
-            for item in shift_setups
-        ]
         body = ft.Column(
             expand=True,
             scroll=ft.ScrollMode.AUTO,
             spacing=theme.Space.M,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             controls=[
-                ft.Text("Choose a work setup and log parts. Keep multiple jobs or operations here, then tap one to switch.", color=ft.Colors.ON_SURFACE_VARIANT),
-                ft.FilledButton("Add work setup", icon=ft.Icons.ADD, on_click=add_setup, disabled=state.active_operator_id is None),
-                ft.Text("This shift's work", theme_style=theme.Text.TITLE),
-                *(work_list or [ft.Text("No work setup yet. Add one for the customer, job, operation, and machine you are working on.", color=ft.Colors.ON_SURFACE_VARIANT)]),
-                ft.Divider(color=ft.Colors.OUTLINE),
-                ft.Text("Part count", theme_style=theme.Text.TITLE),
-                ft.TextField(label="Quantity", value=quantity, keyboard_type=ft.KeyboardType.NUMBER, disabled=not selected, on_change=lambda e: set_quantity(e.control.value)),
-                ft.Dropdown(label="Quality", value=quality, expand=True, disabled=not selected, options=[ft.DropdownOption(key=value, text=value) for value in QUALITY_OPTIONS], on_select=lambda e: set_quality(e.control.value or "Good")),
-                ft.TextField(label="Extra info (optional)", value=extra_info, multiline=True, min_lines=1, max_lines=3, disabled=not selected, on_change=lambda e: set_extra_info(e.control.value)),
-                ft.Text(message, color=ft.Colors.PRIMARY if message.startswith("Added ") else ft.Colors.ERROR) if message else ft.Container(height=0),
-                ft.FilledButton("Add Part", icon=ft.Icons.ADD, on_click=add_part, disabled=not selected or state.active_operator_id is None),
+                ft.Container(
+                    padding=theme.Space.M,
+                    bgcolor=theme.Surface.INFO,
+                    border_radius=theme.Radius.M,
+                    content=ft.Row(
+                        spacing=theme.Space.S,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Icon(ft.Icons.INFO_OUTLINE, color=ft.Colors.PRIMARY),
+                            ft.Text(
+                                "Load saved work or add new work before logging parts.",
+                                color=ft.Colors.ON_SURFACE_VARIANT,
+                                expand=True,
+                            ),
+                        ],
+                    ),
+                ),
+                WorkSetupActions(),
+                AddPartEntryForm(show_feedback),
             ],
         )
+    body = ft.Stack(
+        expand=True,
+        fit=ft.StackFit.EXPAND,
+        controls=[
+            body,
+            ft.Container(
+                left=0,
+                right=0,
+                bottom=theme.Space.L,
+                content=AddPartFeedback(message, feedback_status, feedback_opacity),
+            ),
+        ],
+    )
     return Screen("Add Parts", body, tab="/")

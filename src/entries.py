@@ -1,6 +1,5 @@
 """Validation, parsing, and time-bucket rules for production entries."""
 
-from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 import uuid
 
@@ -85,12 +84,8 @@ def shift_key(value: datetime) -> str:
 
 
 def entries_for_shift(entries: list[PartEntry], day: date, index: int) -> list[PartEntry]:
-    starts = (time(7), time(15), time(23))
+    starts = tuple(time(hour) for hour in SHIFT_STARTS)
     start = datetime.combine(day, starts[index])
     end_day = day + timedelta(days=1) if index == 2 else day
     end = datetime.combine(end_day, starts[(index + 1) % 3])
     return [entry for entry in entries if start <= entry_datetime(entry) < end]
-
-
-def copy_draft(draft: EntryDraft, **changes) -> EntryDraft:
-    return replace(draft, **changes)

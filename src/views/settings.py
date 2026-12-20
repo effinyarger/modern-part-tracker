@@ -1,111 +1,21 @@
 """Manage reusable shop catalogs and the optional Sheets connection."""
 
 import logging
+from importlib.metadata import PackageNotFoundError, version as package_version
 
 import theme
 from components.screen import Screen
-from models import Part
 from state import StateContext
-from views.settings_jobs import JobAdder, OperationAdder
+from views.settings_operator import OperatorProfile
 
 import flet as ft
 
 log = logging.getLogger(f"app.{__name__}")
 
-
-@ft.component
-def CatalogAdder(kind: str, items: list):
-    state = ft.use_context(StateContext)
-    first, set_first = ft.use_state("")
-    second, set_second = ft.use_state("")
-    third, set_third = ft.use_state("")
-    fourth, set_fourth = ft.use_state("")
-    message, set_message = ft.use_state("")
-
-    titles = {"machine": "Machines", "operator": "Operators", "customer": "Customers", "part": "Parts"}
-    title = titles[kind]
-
-    async def add():
-        set_message("")
-        try:
-            if kind in ("machine", "operator"):
-                if not first.strip().isdigit():
-                    set_message("Enter a whole-number ID")
-                    return
-                if kind == "machine":
-                    await state.add_machine(int(first), second)
-                else:
-                    await state.add_operator(int(first), second)
-            elif kind == "customer":
-                if not first.strip():
-                    set_message("Enter a customer name")
-                    return
-                await state.add_customer(first)
-            else:
-                if not first.strip():
-                    set_message("Enter a part name")
-                    return
-                for label, value in (("Modern part number", fourth),):
-                    if value.strip() and not value.strip().isdigit():
-                        set_message(f"{label} must be a whole number")
-                        return
-                await state.add_part(Part(
-                    name=first.strip(),
-                    customer_part_number=second.strip() or None,
-                    revision=third.strip(),
-                    modern_part_number=int(fourth) if fourth.strip() else None,
-                ))
-            set_first("")
-            set_second("")
-            set_third("")
-            set_fourth("")
-            set_message(f"{title[:-1]} added")
-        except ValueError as exc:
-            set_message(str(exc))
-        except Exception:
-            log.exception("couldn't add %s", kind)
-            set_message(f"Couldn't save this {kind}")
-
-    if kind in ("machine", "operator"):
-        fields = [
-            ft.TextField(label=f"{kind.title()} ID", value=first, keyboard_type=ft.KeyboardType.NUMBER, on_change=lambda e: set_first(e.control.value)),
-            ft.TextField(label="Name / label (optional)", value=second, on_change=lambda e: set_second(e.control.value)),
-        ]
-    elif kind == "customer":
-        fields = [ft.TextField(label="Customer name", value=first, on_change=lambda e: set_first(e.control.value))]
-    else:
-        fields = [
-            ft.TextField(label="Part name", value=first, on_change=lambda e: set_first(e.control.value)),
-            ft.TextField(label="Customer part number (optional)", value=second, on_change=lambda e: set_second(e.control.value)),
-            ft.TextField(label="Revision (optional)", value=third, on_change=lambda e: set_third(e.control.value)),
-            ft.TextField(label="Modern part number (optional)", value=fourth, keyboard_type=ft.KeyboardType.NUMBER, on_change=lambda e: set_fourth(e.control.value)),
-        ]
-
-    if kind == "machine":
-        existing = [f"{x.machine_id}" + (f" · {x.name}" if x.name else "") for x in items]
-    elif kind == "operator":
-        existing = [f"{x.operator_id}" + (f" · {x.name}" if x.name else "") for x in items]
-    elif kind == "customer":
-        existing = [x.name for x in items]
-    else:
-        existing = [x.name for x in items]
-
-    return ft.Container(
-        padding=theme.Space.M,
-        border=ft.Border.all(1, ft.Colors.OUTLINE),
-        border_radius=theme.Radius.M,
-        content=ft.Column(
-            spacing=theme.Space.S,
-            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            controls=[
-                ft.Text(title, theme_style=theme.Text.TITLE),
-                *fields,
-                ft.FilledButton(f"Add {kind}", icon=ft.Icons.ADD, on_click=add),
-                ft.Text(message, color=ft.Colors.ERROR if message.startswith("Enter") or message.startswith("Couldn't") or "already" in message else ft.Colors.PRIMARY) if message else ft.Container(height=0),
-                ft.Text("Saved: " + (", ".join(existing) if existing else "none yet"), color=ft.Colors.ON_SURFACE_VARIANT, max_lines=3),
-            ],
-        ),
-    )
+try:
+    APP_VERSION = package_version("parts-shift-log")
+except PackageNotFoundError:
+    APP_VERSION = "1.0.12"
 
 
 @ft.component
@@ -146,7 +56,7 @@ def SheetsSettings():
             await state.save_sheets_settings(token)
             if token.strip():
                 await state.sync_catalogs()
-                set_message(state.sync_message)
+                set_message(f"Settings saved. {state.sync_message}")
             else:
                 set_message("Shared token cleared; Sheets sync is disabled")
         except Exception:
@@ -189,6 +99,7 @@ def SheetsSettings():
 
     return ft.Container(
         padding=theme.Space.M,
+        bgcolor=theme.Surface.CARD,
         border=ft.Border.all(1, ft.Colors.OUTLINE),
         border_radius=theme.Radius.M,
         content=ft.Column(
@@ -196,7 +107,7 @@ def SheetsSettings():
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             controls=[
                 ft.Text("Google Sheets", theme_style=theme.Text.TITLE),
-                ft.Text("The Apps Script endpoint is built into this app. Customers, Operators, and Parts sync from the configured spreadsheet when the app opens, and local additions sync automatically. Each Part Name is linked to its customer part number, revision, and modern part number. New entries also upload automatically. Configure SHEET_ID and SHARED_TOKEN in Apps Script Properties; the app stores only the shared token here.", color=ft.Colors.ON_SURFACE_VARIANT),
+                ft.Text("The Apps Script endpoint is built into this app. Customers, your employee profile, and Parts sync with the configured spreadsheet when the app opens, and local additions sync automatically. Each Part Name is linked to its customer part number, revision, and modern part number. New entries also upload automatically. Configure SHEET_ID and SHARED_TOKEN in Apps Script Properties; the app stores only the shared token here.", color=ft.Colors.ON_SURFACE_VARIANT),
                 ft.TextField(label="Shared token", value=token, password=True, can_reveal_password=True, on_change=lambda e: set_token(e.control.value)),
                 ft.Row(wrap=True, controls=[
                     ft.FilledButton("Save settings", icon=ft.Icons.SAVE, on_click=save, disabled=busy),
@@ -214,18 +125,21 @@ def SheetsSettings():
 def ScreenAwakeSettings():
     state = ft.use_context(StateContext)
     error, set_error = ft.use_state("")
+    feedback, set_feedback = ft.use_state("")
 
     async def change(e):
         try:
             await state.set_keep_screen_on(e.control.value)
             set_error("")
+            set_feedback("Screen setting updated")
         except Exception:
             log.exception("couldn't change screen awake setting")
             set_error("Couldn't update this setting. Try again.")
 
-    message = error or state.screen_awake_error
+    message = error or state.screen_awake_error or feedback
     return ft.Container(
         padding=theme.Space.M,
+        bgcolor=theme.Surface.CARD,
         border=ft.Border.all(1, ft.Colors.OUTLINE),
         border_radius=theme.Radius.M,
         content=ft.Column(
@@ -239,8 +153,25 @@ def ScreenAwakeSettings():
                 ),
                 ft.Text(
                     message,
-                    color=ft.Colors.ERROR,
+                    color=ft.Colors.ERROR if error or state.screen_awake_error else ft.Colors.PRIMARY,
                 ) if message else ft.Container(height=0),
+            ],
+        ),
+    )
+
+
+@ft.component
+def AppVersionCard():
+    return ft.Container(
+        padding=theme.Space.M,
+        bgcolor=theme.Surface.CARD,
+        border=ft.Border.all(1, ft.Colors.OUTLINE),
+        border_radius=theme.Radius.M,
+        content=ft.Column(
+            spacing=theme.Space.XS,
+            controls=[
+                ft.Text("App version", theme_style=theme.Text.TITLE),
+                ft.Text(APP_VERSION, color=ft.Colors.ON_SURFACE_VARIANT),
             ],
         ),
     )
@@ -249,21 +180,44 @@ def ScreenAwakeSettings():
 @ft.component
 def SettingsScreen():
     state = ft.use_context(StateContext)
+    sections = ft.Tabs(
+        length=3,
+        expand=True,
+        content=ft.Column(
+            expand=True,
+            spacing=theme.Space.S,
+            controls=[
+                ft.TabBar(
+                    scrollable=True,
+                    indicator_color=ft.Colors.PRIMARY,
+                    label_color=ft.Colors.PRIMARY,
+                    unselected_label_color=ft.Colors.ON_SURFACE_VARIANT,
+                    divider_color=ft.Colors.TRANSPARENT,
+                    indicator_thickness=3,
+                    tabs=[
+                        ft.Tab(label="Employee", icon=ft.Icons.BADGE),
+                        ft.Tab(label="Sync", icon=ft.Icons.CLOUD_SYNC),
+                        ft.Tab(label="App", icon=ft.Icons.INFO_OUTLINE),
+                    ],
+                ),
+                ft.TabBarView(
+                    expand=True,
+                    controls=[
+                        ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=theme.Space.M, controls=[OperatorProfile()]),
+                        ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=theme.Space.M, controls=[SheetsSettings()]),
+                        ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=theme.Space.M, controls=[ScreenAwakeSettings(), AppVersionCard()]),
+                    ],
+                ),
+            ],
+        ),
+    )
     body = ft.Column(
         expand=True,
-        scroll=ft.ScrollMode.AUTO,
-        spacing=theme.Space.M,
+        spacing=theme.Space.S,
         horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         controls=[
-            ft.Text("Build your shop lists once; saved items become quick picks in the entry form.", color=ft.Colors.ON_SURFACE_VARIANT),
-            CatalogAdder("machine", state.machines, key="machines"),
-            CatalogAdder("operator", state.operators, key="operators"),
-            CatalogAdder("customer", state.customers, key="customers"),
-            CatalogAdder("part", state.parts, key="parts"),
-            JobAdder(),
-            OperationAdder(),
-            ScreenAwakeSettings(),
-            SheetsSettings(),
+            ft.Text("Manage your employee profile, sync, and app behavior. Jobs and operations are in Data.", color=ft.Colors.ON_SURFACE_VARIANT),
+            sections,
         ],
     )
-    return Screen("Lists & sync", body, tab="/settings")
+    return Screen("Settings", body, tab="/settings")

@@ -27,6 +27,14 @@ async def append_entry(url: str, token: str, entry: dict, catalogs: dict) -> Non
     await post_payload(url, token, {"action": "append", "entry": entry, "catalogs": catalogs})
 
 
+async def update_entry(url: str, token: str, entry: dict) -> None:
+    await post_payload(url, token, {"action": "update_entry", "entry": entry})
+
+
+async def delete_entry(url: str, token: str, entry_id: str) -> None:
+    await post_payload(url, token, {"action": "delete_entry", "entry_id": entry_id})
+
+
 async def sync_catalogs(url: str, token: str, catalogs: dict) -> None:
     await post_payload(url, token, {"action": "sync_catalogs", "catalogs": catalogs})
 

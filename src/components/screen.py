@@ -7,8 +7,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import theme
-from components.current_operator import CurrentOperator
-
 import flet as ft
 
 CompactContext = ft.create_context(True)  # provided by App from the window width
@@ -26,10 +24,9 @@ class Tab:
 # appears once there are two.
 TABS = [
     Tab("/", "Add Parts", ft.Icons.ADD_CIRCLE_OUTLINE, ft.Icons.ADD_CIRCLE_OUTLINE),
-    Tab("/hourly", "Hourly", ft.Icons.SCHEDULE, ft.Icons.SCHEDULE),
-    Tab("/shifts", "Shifts", ft.Icons.WATCH_LATER, ft.Icons.WATCH_LATER),
-    Tab("/days", "Daily", ft.Icons.CALENDAR_TODAY, ft.Icons.CALENDAR_TODAY),
-    Tab("/settings", "Lists & sync", ft.Icons.SETTINGS_OUTLINED, ft.Icons.SETTINGS),
+    Tab("/reports", "Reports", ft.Icons.ANALYTICS, ft.Icons.ANALYTICS),
+    Tab("/data", "Data", ft.Icons.TABLE_ROWS, ft.Icons.TABLE_ROWS),
+    Tab("/settings", "Settings", ft.Icons.SETTINGS_OUTLINED, ft.Icons.SETTINGS),
 ]
 
 
@@ -79,7 +76,7 @@ def Screen(
                     expand=True,
                     spacing=theme.Space.S,
                     horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                    controls=[CurrentOperator(), body],
+                    controls=[body],
                 ), max_width=theme.MAX_CONTENT_WIDTH, expand=True
             ),
         ),
@@ -91,6 +88,8 @@ def Screen(
             controls=[
                 ft.NavigationRail(
                     selected_index=tab_index,
+                    bgcolor=ft.Colors.SURFACE,
+                    indicator_color=theme.Surface.ACCENT,
                     label_type=ft.NavigationRailLabelType.ALL,
                     destinations=[
                         ft.NavigationRailDestination(
@@ -124,9 +123,16 @@ def Screen(
         fullscreen_dialog=modal,
         padding=0,
         spacing=0,
-        appbar=ft.AppBar(title=ft.Text(title), actions=bar_actions),
+        appbar=ft.AppBar(
+            title=ft.Text(title),
+            actions=bar_actions,
+            bgcolor=ft.Colors.SURFACE,
+            elevation=0,
+        ),
         navigation_bar=ft.NavigationBar(
             selected_index=tab_index,
+            bgcolor=ft.Colors.SURFACE,
+            indicator_color=theme.Surface.ACCENT,
             destinations=[
                 ft.NavigationBarDestination(
                     icon=t.icon, selected_icon=t.selected_icon, label=t.label
@@ -138,7 +144,11 @@ def Screen(
         if show_tabs and compact
         else None,
         floating_action_button=ft.FloatingActionButton(
-            icon=primary.icon, tooltip=primary.label, on_click=primary.on_click
+            icon=primary.icon,
+            tooltip=primary.label,
+            on_click=primary.on_click,
+            bgcolor=ft.Colors.PRIMARY,
+            foreground_color=ft.Colors.ON_PRIMARY,
         )
         if primary and compact
         else None,
