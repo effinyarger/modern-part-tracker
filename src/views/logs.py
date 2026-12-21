@@ -7,6 +7,7 @@ from components.screen import PrimaryAction, Screen
 from components.states import EmptyState, ErrorState, LoadingState
 from entries import QUALITY_OPTIONS, entry_datetime, entries_for_shift, shift_start_date
 from state import StateContext
+from views.hourly_summary import HourlySummary
 from views.performance import PerformanceDashboard
 
 import flet as ft
@@ -266,6 +267,7 @@ def LogsScreen():
                 ReportPageSwitch(report_page, set_report_page),
                 toolbar,
                 LogTotals(selected),
+                HourlySummary(selected),
                 *_shift_groups(state.entries, selected_day),
             ],
         )
